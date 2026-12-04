@@ -1,13 +1,24 @@
-"""Quiz agent: validate the model's quiz output (SCRUM-22)."""
+"""Quiz agent: generate and validate multiple-choice quizzes (SCRUM-20, SCRUM-22)."""
 
 import json
 import re
 
+from src.agents.prompts import QUIZ_PROMPT
+
 OPTION_COUNT = 4
+DEFAULT_QUESTIONS = 4
+MAX_ATTEMPTS = 2
 
 
 class QuizError(ValueError):
     """Raised when the model's quiz output is missing or malformed."""
+
+
+def _call_model(prompt: str) -> str:
+    # Imported here so parsing and generation can be tested without an API key.
+    from src.config import MODEL, client
+
+    return client.models.generate_content(model=MODEL, contents=prompt).text
 
 
 def _strip_fences(raw: str) -> str:
@@ -57,3 +68,22 @@ def parse_quiz(raw: str) -> list[dict]:
             }
         )
     return cleaned
+
+
+def generate_quiz(concept: str, explanation: str, n: int = DEFAULT_QUESTIONS) -> list[dict]:
+    """Ask the model for a quiz grounded in `explanation` and validate it."""
+    concept = (concept or "").strip()
+    explanation = (explanation or "").strip()
+    if not concept or not explanation:
+        raise ValueError("Explain a concept first, then generate a quiz.")
+    if n < 1:
+        raise ValueError("A quiz needs at least one question.")
+
+    prompt = QUIZ_PROMPT.format(concept=concept, explanation=explanation, n=n)
+    last_error = None
+    for _ in range(MAX_ATTEMPTS):
+        try:
+            return parse_quiz(_call_model(prompt))
+        except QuizError as e:
+            last_error = e
+    raise QuizError(f"Could not build a valid quiz: {last_error}")
