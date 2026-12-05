@@ -3,7 +3,8 @@ import json
 import pytest
 
 from src.agents.prompts import QUIZ_PROMPT
-from src.agents.quiz import QuizError, parse_quiz
+from src.agents import quiz
+from src.agents.quiz import QuizError, generate_quiz, parse_quiz
 
 
 def make_q(**overrides):
@@ -60,3 +61,59 @@ def test_parse_rejects_bad_payloads(raw):
 def test_parse_rejects_bad_questions(bad):
     with pytest.raises(QuizError):
         parse_quiz(reply(bad))
+
+
+def test_generate_quiz_uses_model(monkeypatch):
+    monkeypatch.setattr(quiz, "_call_model", lambda p: reply(make_q()))
+    assert len(generate_quiz("Scrum", "Scrum is a framework.", n=1)) == 1
+
+
+def test_generate_quiz_puts_concept_and_explanation_in_prompt(monkeypatch):
+    seen = {}
+
+    def fake(prompt):
+        seen["prompt"] = prompt
+        return reply(make_q())
+
+    monkeypatch.setattr(quiz, "_call_model", fake)
+    generate_quiz("Scrum", "Scrum is a framework.", n=1)
+    assert "Scrum" in seen["prompt"] and "Scrum is a framework." in seen["prompt"]
+
+
+def test_generate_quiz_retries_once_then_succeeds(monkeypatch):
+    replies = iter(["not json", reply(make_q())])
+    calls = []
+
+    def fake(prompt):
+        calls.append(prompt)
+        return next(replies)
+
+    monkeypatch.setattr(quiz, "_call_model", fake)
+    assert len(generate_quiz("Scrum", "Scrum is a framework.", n=1)) == 1
+    assert len(calls) == 2
+
+
+def test_generate_quiz_raises_after_two_bad_replies(monkeypatch):
+    calls = []
+
+    def fake(prompt):
+        calls.append(prompt)
+        return "not json"
+
+    monkeypatch.setattr(quiz, "_call_model", fake)
+    with pytest.raises(QuizError):
+        generate_quiz("Scrum", "Scrum is a framework.", n=1)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("concept, explanation", [("", "text"), ("Scrum", ""), (None, None)])
+def test_generate_quiz_needs_concept_and_explanation(monkeypatch, concept, explanation):
+    monkeypatch.setattr(quiz, "_call_model", lambda p: reply(make_q()))
+    with pytest.raises(ValueError):
+        generate_quiz(concept, explanation)
+
+
+def test_generate_quiz_rejects_zero_questions(monkeypatch):
+    monkeypatch.setattr(quiz, "_call_model", lambda p: reply(make_q()))
+    with pytest.raises(ValueError):
+        generate_quiz("Scrum", "Scrum is a framework.", n=0)
