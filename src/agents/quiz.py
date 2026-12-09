@@ -87,3 +87,27 @@ def generate_quiz(concept: str, explanation: str, n: int = DEFAULT_QUESTIONS) ->
         except QuizError as e:
             last_error = e
     raise QuizError(f"Could not build a valid quiz: {last_error}")
+
+def grade_quiz(questions: list[dict], answers: list) -> dict:
+    """Grade chosen option indexes (None = unanswered) against the quiz."""
+    if len(answers) != len(questions):
+        raise ValueError("Need one answer slot per question.")
+
+    results = []
+    score = 0
+    for q, chosen in zip(questions, answers):
+        correct = q["answer_index"]
+        is_correct = chosen == correct
+        if is_correct:
+            score += 1
+        results.append(
+            {
+                "question": q["question"],
+                "options": q["options"],
+                "chosen": chosen,
+                "correct": correct,
+                "is_correct": is_correct,
+                "explanation": q.get("explanation", ""),
+            }
+        )
+    return {"score": score, "total": len(questions), "results": results}

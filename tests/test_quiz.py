@@ -5,6 +5,9 @@ import pytest
 from src.agents.prompts import QUIZ_PROMPT
 from src.agents import quiz
 from src.agents.quiz import QuizError, generate_quiz, parse_quiz
+from src.agents.quiz import grade_quiz
+
+
 
 
 def make_q(**overrides):
@@ -117,3 +120,51 @@ def test_generate_quiz_rejects_zero_questions(monkeypatch):
     monkeypatch.setattr(quiz, "_call_model", lambda p: reply(make_q()))
     with pytest.raises(ValueError):
         generate_quiz("Scrum", "Scrum is a framework.", n=0)
+
+def _sample_quiz():
+    return [
+        {
+            "question": "Q1",
+            "options": ["A", "B", "C", "D"],
+            "answer_index": 0,
+            "explanation": "A is right.",
+        },
+        {
+            "question": "Q2",
+            "options": ["A", "B", "C", "D"],
+            "answer_index": 2,
+            "explanation": "C is right.",
+        },
+    ]
+
+
+def test_grade_all_correct_gives_full_score():
+    result = grade_quiz(_sample_quiz(), [0, 2])
+    assert result["score"] == 2
+    assert result["total"] == 2
+
+
+def test_grade_all_wrong_gives_zero():
+    result = grade_quiz(_sample_quiz(), [1, 3])
+    assert result["score"] == 0
+
+
+def test_grade_unanswered_counts_as_wrong():
+    result = grade_quiz(_sample_quiz(), [0, None])
+    assert result["score"] == 1
+    assert result["total"] == 2
+    assert result["results"][1]["is_correct"] is False
+
+
+def test_grade_result_has_review_fields():
+    result = grade_quiz(_sample_quiz(), [1, 2])
+    first = result["results"][0]
+    assert first["chosen"] == 1
+    assert first["correct"] == 0
+    assert first["is_correct"] is False
+    assert first["explanation"] == "A is right."
+
+
+def test_grade_rejects_wrong_number_of_answers():
+    with pytest.raises(ValueError):
+        grade_quiz(_sample_quiz(), [0]) 
