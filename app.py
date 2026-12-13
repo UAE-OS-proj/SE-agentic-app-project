@@ -1,6 +1,6 @@
 import streamlit as st
 from src.agents.explainer import explain, follow_up
-from src.agents.quiz import generate_quiz
+from src.agents.quiz import generate_quiz, grade_quiz
 from src.rag.ingest import ingest_upload
 
 st.set_page_config(page_title="KnowWhatYouKnow", page_icon="🧠")
@@ -18,10 +18,13 @@ with st.sidebar:
         except Exception as e:
             st.error(f"Could not index file: {e}")
 
-concept = st.text_input("Enter a concept", placeholder="e.g. Scrum, Web Cache")
-level = st.selectbox("Level", ["beginner", "intermediate", "advanced"])
+# A form lets the Enter key submit, the same as clicking the button.
+with st.form("explain_form"):
+    concept = st.text_input("Enter a concept", placeholder="e.g. Scrum, Web Cache")
+    level = st.selectbox("Level", ["beginner", "intermediate", "advanced"])
+    explain_clicked = st.form_submit_button("Explain")
 
-if st.button("Explain"):
+if explain_clicked:
     if not concept.strip():
         st.warning("Please enter a concept first.")
     else:
@@ -31,6 +34,7 @@ if st.button("Explain"):
                 st.session_state.explanation = explain(concept, level)
                 st.session_state.pop("quiz", None)
                 st.session_state.pop("quiz_answers", None)
+                st.session_state.pop("quiz_result", None)
         except Exception as e:
             st.error(f"Something went wrong: {e}")
 
@@ -38,8 +42,10 @@ if "explanation" in st.session_state:
     st.subheader(st.session_state.concept)
     st.markdown(st.session_state.explanation)
 
-    question = st.text_input("Ask a follow-up question")
-    if st.button("Ask") and question.strip():
+    with st.form("follow_up_form"):
+        question = st.text_input("Ask a follow-up question")
+        ask_clicked = st.form_submit_button("Ask")
+    if ask_clicked and question.strip():
         try:
             with st.spinner("Thinking..."):
                 st.markdown(
@@ -61,6 +67,7 @@ if "explanation" in st.session_state:
                     st.session_state.concept, st.session_state.explanation
                 )
                 st.session_state.pop("quiz_answers", None)
+                st.session_state.pop("quiz_result", None)
         except Exception as e:
             st.error(f"Could not generate a quiz: {e}")
 
@@ -79,8 +86,26 @@ if "explanation" in st.session_state:
                 )
             submitted = st.form_submit_button("Submit")
         if submitted:
-            st.session_state.quiz_answers = [
+            answers = [
                 q["options"].index(p) if p is not None else None
                 for q, p in zip(quiz, picks)
             ]
-            st.success("Answers submitted.")
+            st.session_state.quiz_answers = answers
+            st.session_state.quiz_result = grade_quiz(quiz, answers)
+
+    if "quiz_result" in st.session_state:
+        result = st.session_state.quiz_result
+        st.success(f"Score: {result['score']} / {result['total']}")
+        st.subheader("Review")
+        for i, r in enumerate(result["results"], start=1):
+            chosen = "No answer" if r["chosen"] is None else r["options"][r["chosen"]]
+            correct = r["options"][r["correct"]]
+            if r["is_correct"]:
+                st.markdown(f"**{i}. {r['question']}**  \n✅ {chosen}")
+            else:
+                st.markdown(
+                    f"**{i}. {r['question']}**  \n❌ Your answer: {chosen}  \n"
+                    f"✅ Correct answer: {correct}"
+                )
+            if r["explanation"]:
+                st.info(r["explanation"])
