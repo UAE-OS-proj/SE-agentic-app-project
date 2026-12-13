@@ -5,6 +5,7 @@ import pytest
 from src.agents.prompts import QUIZ_PROMPT
 from src.agents import quiz
 from src.agents.quiz import QuizError, generate_quiz, parse_quiz
+from src.agents.quiz import grade_quiz
 
 
 def make_q(**overrides):
@@ -117,3 +118,24 @@ def test_generate_quiz_rejects_zero_questions(monkeypatch):
     monkeypatch.setattr(quiz, "_call_model", lambda p: reply(make_q()))
     with pytest.raises(ValueError):
         generate_quiz("Scrum", "Scrum is a framework.", n=0)
+
+
+def _graded_quiz():
+    return [
+        {"question": "Q1?", "options": ["a", "b", "c", "d"], "answer_index": 0, "explanation": "because a"},
+        {"question": "Q2?", "options": ["a", "b", "c", "d"], "answer_index": 1, "explanation": "because b"},
+        {"question": "Q3?", "options": ["a", "b", "c", "d"], "answer_index": 3, "explanation": ""},
+    ]
+
+
+def test_grade_counts_correct_wrong_and_blank():
+    out = grade_quiz(_graded_quiz(), [0, 0, None])
+    assert (out["score"], out["total"]) == (1, 3)
+    assert [r["is_correct"] for r in out["results"]] == [True, False, False]
+    assert out["results"][1]["correct"] == 1
+    assert out["results"][0]["explanation"] == "because a"
+
+
+def test_grade_requires_matching_lengths():
+    with pytest.raises(ValueError):
+        grade_quiz(_graded_quiz(), [0, 1])
